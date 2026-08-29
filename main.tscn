@@ -1,6 +1,22 @@
 [gd_scene format=3 uid="uid://dsh7p301vbfml"]
 
 [ext_resource type="Script" uid="uid://b4p55jnbrbqko" path="res://scripts/main.gd" id="1"]
+[ext_resource type="AudioStream" uid="uid://conxcqwatbus4" path="res://Assets/sound/amb and music (ogg files)/Main menu theme.ogg" id="2_0xm2m"]
+[ext_resource type="AudioStream" uid="uid://8yk2f335cehw" path="res://Assets/sound/amb and music (ogg files)/amb_base.ogg" id="3_h2yge"]
 
 [node name="Main" type="Node" unique_id=1746477225]
 script = ExtResource("1")
+
+[node name="Audio" type="Node" parent="." unique_id=1135548600]
+
+[node name="music" type="Node" parent="Audio" unique_id=1323874430]
+
+[node name="GameplayMusicPlayer" type="AudioStreamPlayer" parent="Audio/music" unique_id=118943773]
+
+[node name="MenuMusicPlayer" type="AudioStreamPlayer" parent="Audio/music" unique_id=1602287906]
+stream = ExtResource("2_0xm2m")
+
+[node name="amb" type="Node" parent="Audio" unique_id=953972732]
+
+[node name="ambPlayer" type="AudioStreamPlayer" parent="Audio/amb" unique_id=864671059]
+stream = ExtResource("3_h2yge")

@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://conxcqwatbus4"
+path="res://.godot/imported/Main menu theme.ogg-4ce6adc476c70107056cebf61b26f508.oggvorbisstr"
+
+[deps]
+
+source_file="res://Assets/sound/amb and music (ogg files)/Main menu theme.ogg"
+dest_files=["res://.godot/imported/Main menu theme.ogg-4ce6adc476c70107056cebf61b26f508.oggvorbisstr"]
+
+[params]
+
+loop=true
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://cr2qmmo24xmlh"
+path="res://.godot/imported/mx_gameplay_03.ogg-853d9c609dfce4e440388475905b59cf.oggvorbisstr"
+
+[deps]
+
+source_file="res://Assets/sound/amb and music (ogg files)/mx_gameplay_03.ogg"
+dest_files=["res://.godot/imported/mx_gameplay_03.ogg-853d9c609dfce4e440388475905b59cf.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

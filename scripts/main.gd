@@ -81,9 +81,11 @@ var mute_check: CheckButton
 var sfx_players: Array[AudioStreamPlayer] = []
 var voice_player: AudioStreamPlayer
 var voice_queue: Array[AudioStream] = []
+var restart_locked := false
 
 var bottle_click_sounds: Array[AudioStream] = []
 var bottle_hover_sounds: Array[AudioStream] = []
+var bottle_drink_sounds: Array[AudioStream] = []
 var menu_click_sounds: Array[AudioStream] = []
 var menu_back_sounds: Array[AudioStream] = []
 var drink_good_sounds: Array[AudioStream] = []
@@ -92,6 +94,10 @@ var game_start_sounds: Array[AudioStream] = []
 var npc_dialogue_sounds: Array[AudioStream] = []
 var game_over_sound: AudioStream
 var quit_sound: AudioStream
+
+var menu_music_player: AudioStreamPlayer
+var gameplay_music_player: AudioStreamPlayer
+var amb_player: AudioStreamPlayer
 
 var spikedness := 0
 var drunkenness := 0
@@ -108,6 +114,19 @@ var game_started := false
 var menu_open := true
 var choices_before_menu := false
 
+var gameplay_tracks: Array[AudioStream] = [
+	preload("res://Assets/sound/amb and music (ogg files)/mx_gameplay_01.ogg"),
+	preload("res://Assets/sound/amb and music (ogg files)/mx_gameplay_02.ogg"),
+	preload("res://Assets/sound/amb and music (ogg files)/mx_gameplay_03.ogg"),
+	preload("res://Assets/sound/amb and music (ogg files)/mx_gameplay_04.ogg"),
+	preload("res://Assets/sound/amb and music (ogg files)/mx_gameplay_05.ogg"),
+	preload("res://Assets/sound/amb and music (ogg files)/mx_gameplay_06.ogg")
+]
+
+var shuffled_tracks: Array[AudioStream] = []
+var track_index := 0
+var fade_time := 1.5
+var playlist_active := false
 
 func _ready() -> void:
 	randomize()
@@ -117,8 +136,28 @@ func _ready() -> void:
 	build_ui()
 	show_title_menu()
 
+func fade_in(player: AudioStreamPlayer):
+	var t := 0.0
+	player.volume_db = -30
+	while t < fade_time:
+		t += get_process_delta_time()
+		player.volume_db = lerp(-30, 0, t / fade_time)
+		await get_tree().process_frame
+
+func fade_out(player: AudioStreamPlayer):
+	var t := 0.0
+	while t < fade_time:
+		t += get_process_delta_time()
+		player.volume_db = lerp(0, -30, t / fade_time)
+		await get_tree().process_frame
+		
+	player.stop()
 
 func build_audio() -> void:
+	menu_music_player = $Audio/music/MenuMusicPlayer
+	gameplay_music_player = $Audio/music/GameplayMusicPlayer
+	amb_player = $Audio/amb/ambPlayer
+	
 	bottle_click_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_gameplay/sx_ui_bottleClick/sx_ui_bottleClick_%02d.wav", 7)
 	bottle_hover_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_gameplay/sx_ui_bottleHover/sx_ui_bottleHover_%02d.wav", 9)
 	menu_click_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_menu/sx_ui_menu_click/sx_ui_menu_click_%02d.wav", 6)
@@ -126,10 +165,7 @@ func build_audio() -> void:
 	drink_good_sounds = load_numbered_sounds("res://Assets/sound/sx_reactions/sx_reactions_drinkGood/sx_reactions_drinkGood_%02d.wav", 6)
 	drink_bad_sounds = load_numbered_sounds("res://Assets/sound/sx_reactions/sx_reactions_drinkBad/sx_reactions_drinkBad_%02d.wav", 6)
 	game_start_sounds = load_numbered_sounds("res://Assets/sound/sx_npc/sx_npc_gameStart/sx_npc_gameStart_%02d.wav", 2)
-	npc_dialogue_sounds = [
-		load("res://Assets/sound/sx_npc/sx_npc_dialogue1/sx_npc_dialogue1.wav") as AudioStream,
-		load("res://Assets/sound/sx_npc/sx_npc_dialogue1/sx_npc_dialogue2.wav") as AudioStream,
-	]
+	bottle_drink_sounds = load_numbered_sounds("res://Assets/sound/sx_drinking/sx_drinking_%02d.wav",5)
 	game_over_sound = load("res://Assets/sound/sx_gameOver/sx_gameOver_01.wav") as AudioStream
 	quit_sound = load("res://Assets/sound/ui/sx_ui_menu/sx_ui_menu_quitGame/sx_ui_menu_quitGame_01.wav") as AudioStream
 	for index in 10:
@@ -194,11 +230,76 @@ func clear_voice_queue() -> void:
 	voice_queue.clear()
 	voice_player.stop()
 
-
 func _process(_delta: float) -> void:
 	if round_timer and not round_timer.is_stopped() and timer_bar:
 		timer_bar.value = round_timer.time_left
 
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed("ui_cancel"):
+
+		# Prevent ESC during game over or before gameplay starts
+			if game_over or not game_started:
+				return
+
+		# MENU ESC SOUND LOGIC (exactly what you had before)
+			if menu_open:
+				play_random_sfx(menu_back_sounds)
+			else:
+				play_random_sfx(menu_click_sounds)
+
+			toggle_pause_menu()
+			get_viewport().set_input_as_handled()
+
+func enter_menu():
+	playlist_active = false
+	
+	fade_out(gameplay_music_player)
+	fade_out(amb_player)
+	
+	menu_music_player.play()
+	fade_in(menu_music_player)
+
+func enter_gameplay():
+	playlist_active = false
+	gameplay_music_player.stop()
+	gameplay_music_player.volume_db = -30
+	fade_out(menu_music_player)
+	
+	amb_player.play()
+	fade_in(amb_player)
+	
+	shuffled_tracks = gameplay_tracks.duplicate()
+	shuffled_tracks.shuffle()
+	track_index = 0
+	playlist_active = true
+	
+	play_next_gameplay_track()
+
+func play_next_gameplay_track():
+	if not playlist_active:
+		return
+		
+	var stream = shuffled_tracks[track_index]
+	gameplay_music_player.stream = stream
+	gameplay_music_player.play()
+	fade_in(gameplay_music_player)
+	
+	await gameplay_music_player.finished
+	await fade_out(gameplay_music_player)
+	
+	track_index = (track_index + 1) % shuffled_tracks.size()
+	play_next_gameplay_track()
+	
+func enter_gameover():
+	game_over = true
+	restart_locked = true
+	
+	playlist_active = false
+	fade_out(gameplay_music_player)
+	fade_out(amb_player)
+	
+	await get_tree().create_timer(2.0).timeout
+	restart_locked = false
 
 func build_world() -> void:
 	var world_environment := WorldEnvironment.new()
@@ -869,6 +970,7 @@ func make_menu_button(text: String) -> Button:
 
 
 func show_title_menu() -> void:
+	enter_menu()
 	menu_open = true
 	menu_overlay.visible = true
 	menu_title.text = "LAST CALL"
@@ -912,7 +1014,7 @@ func dismiss_tutorial() -> void:
 
 func quit_game() -> void:
 	play_sfx(quit_sound)
-	await get_tree().create_timer(0.2).timeout
+	await get_tree().create_timer(1.10).timeout
 	get_tree().quit()
 
 
@@ -926,6 +1028,7 @@ func close_menu() -> void:
 
 
 func start_new_game() -> void:
+	enter_gameplay()
 	game_started = true
 	game_over = false
 	clear_voice_queue()
@@ -1083,6 +1186,7 @@ func choose_drink(index: int) -> void:
 	if not choosing or game_over or index >= active_drink_count:
 		return
 	play_random_sfx(bottle_click_sounds)
+	play_random_sfx(bottle_drink_sounds)
 	round_timer.stop()
 	var was_drunk := drunk_rounds_remaining > 0
 	set_choices_enabled(false)
@@ -1265,6 +1369,7 @@ func set_choices_enabled(enabled: bool) -> void:
 
 func trigger_game_over() -> void:
 	game_over = true
+	enter_gameover()
 	play_priority_voice(game_over_sound)
 	round_timer.stop()
 	reset_drunkenness_ui()
@@ -1275,6 +1380,7 @@ func trigger_game_over() -> void:
 	tween.tween_property(blackout, "color", Color(0, 0, 0, 1), 1.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	await tween.finished
 	game_over_panel.visible = true
+	await get_tree().create_timer(0.25).timeout
 	game_over_panel.modulate.a = 0.0
 	create_tween().tween_property(game_over_panel, "modulate:a", 1.0, 0.4)
 
@@ -1290,6 +1396,8 @@ func reset_drunkenness_ui() -> void:
 
 
 func restart_game() -> void:
+	playlist_active = false
+	enter_gameplay()
 	game_started = true
 	game_over = false
 	clear_voice_queue()
@@ -1326,7 +1434,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			hide_audio_settings()
 		else:
 			toggle_pause_menu()
-	elif game_over and event.keycode == KEY_SPACE:
+	elif game_over and event.keycode == KEY_SPACE and not restart_locked:
 		restart_game()
 	elif not menu_open and event.keycode == KEY_1:
 		choose_drink(0)

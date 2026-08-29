@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://d35corskaufrv"
+path="res://.godot/imported/mx_gameplay_05.ogg-fe425d1eb297069e75da8f12014bf2c6.oggvorbisstr"
+
+[deps]
+
+source_file="res://Assets/sound/amb and music (ogg files)/mx_gameplay_05.ogg"
+dest_files=["res://.godot/imported/mx_gameplay_05.ogg-fe425d1eb297069e75da8f12014bf2c6.oggvorbisstr"]
+
+[params]
+
+loop=false
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4

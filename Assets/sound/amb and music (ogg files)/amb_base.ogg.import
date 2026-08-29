@@ -1,0 +1,19 @@
+[remap]
+
+importer="oggvorbisstr"
+type="AudioStreamOggVorbis"
+uid="uid://8yk2f335cehw"
+path="res://.godot/imported/amb_base.ogg-da744cee68141fa0eab1974d3b054d3b.oggvorbisstr"
+
+[deps]
+
+source_file="res://Assets/sound/amb and music (ogg files)/amb_base.ogg"
+dest_files=["res://.godot/imported/amb_base.ogg-da744cee68141fa0eab1974d3b054d3b.oggvorbisstr"]
+
+[params]
+
+loop=true
+loop_offset=0
+bpm=0
+beat_count=0
+bar_beats=4
