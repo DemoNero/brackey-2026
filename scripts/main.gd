@@ -2,6 +2,11 @@ extends Node
 
 const MAX_SPIKEDNESS := 100
 const SPIKED_PER_DRINK := 25
+const MAX_DRUNKENNESS := 100
+const REFUSE_LOCK_LEVEL := 50
+const ROUND_TIME := 10.0
+const MAX_CHOICES := 5
+const DRUNKENNESS_BOTTLE_WIDTH := 280.0
 const SAFE_COLOR := Color("8b9299")
 const SPIKED_COLORS := [
 	Color("d94b4b"),
@@ -12,31 +17,31 @@ const SPIKED_COLORS := [
 ]
 
 const DRINK_VARIANTS := [
-	{"center": 10.6705, "radius": 1.15},
-	{"center": 13.01116, "radius": 1.15},
-	{"center": 15.44654, "radius": 1.15},
-	{"center": 23.462, "radius": 1.35},
-	{"center": 26.359, "radius": 1.35},
-	{"center": 29.397, "radius": 1.35},
-	{"center": 35.644, "radius": 1.40},
-	{"center": 38.606, "radius": 1.40},
-	{"center": 41.603, "radius": 1.40},
-	{"center": 48.074, "radius": 1.40},
-	{"center": 51.458, "radius": 1.40},
-	{"center": 54.731, "radius": 1.40},
-	{"center": 62.609, "radius": 1.18},
-	{"center": 65.075, "radius": 1.18},
-	{"center": 72.794, "radius": 1.18},
-	{"center": 75.396, "radius": 1.15},
-	{"center": 77.843, "radius": 1.15},
-	{"center": 85.182, "radius": 1.22},
-	{"center": 87.847, "radius": 1.22},
-	{"center": 90.488, "radius": 1.22},
-	{"center": 98.413, "radius": 1.15},
-	{"center": 100.871, "radius": 1.15},
-	{"center": 103.302, "radius": 1.15}
+	{"center": 10.6705, "radius": 1.15, "height": 0.86},
+	{"center": 13.01116, "radius": 1.15, "height": 0.86},
+	{"center": 15.44654, "radius": 1.15, "height": 0.86},
+	{"center": 23.462, "radius": 1.35, "height": 0.82},
+	{"center": 26.359, "radius": 1.35, "height": 0.82},
+	{"center": 29.397, "radius": 1.35, "height": 0.82},
+	{"center": 35.644, "radius": 1.40, "height": 1.18},
+	{"center": 38.606, "radius": 1.40, "height": 1.18},
+	{"center": 41.603, "radius": 1.40, "height": 1.18},
+	{"center": 48.074, "radius": 1.40, "height": 0.95},
+	{"center": 51.458, "radius": 1.40, "height": 0.95},
+	{"center": 54.731, "radius": 1.40, "height": 0.95},
+	{"center": 62.609, "radius": 1.18, "height": 1.08},
+	{"center": 65.075, "radius": 1.18, "height": 1.08},
+	{"center": 72.794, "radius": 1.18, "height": 1.00},
+	{"center": 75.396, "radius": 1.15, "height": 1.00},
+	{"center": 77.843, "radius": 1.15, "height": 1.00},
+	{"center": 85.182, "radius": 1.22, "height": 0.78},
+	{"center": 87.847, "radius": 1.22, "height": 0.78},
+	{"center": 90.488, "radius": 1.22, "height": 0.78},
+	{"center": 98.413, "radius": 1.15, "height": 1.16},
+	{"center": 100.871, "radius": 1.15, "height": 1.16},
+	{"center": 103.302, "radius": 1.15, "height": 1.16}
 ]
-const DRINK_X_POSITIONS := [-1.8, 0.0, 1.8]
+const DRINK_X_POSITIONS := [-3.0, -1.5, 0.0, 1.5, 3.0]
 
 var drink_asset: PackedScene
 var drink_meshes: Array[Node3D] = []
@@ -47,23 +52,55 @@ var drink_variant_deck: Array[int] = []
 var drink_coasters: Array[MeshInstance3D] = []
 var coaster_materials: Array[StandardMaterial3D] = []
 var spikedness_bar: ProgressBar
+var drunkenness_bar: ProgressBar
+var drunkenness_value_label: Label
+var drunkenness_fill_clip: Control
+var timer_bar: ProgressBar
+var score_label: Label
+var powerup_label: Label
 var status_label: Label
 var turn_label: Label
 var prompt_label: Label
 var choice_buttons: Array[Button] = []
+var refuse_button: Button
+var drunk_blur_overlay: ColorRect
+var drunk_blur_material: ShaderMaterial
 var blackout: ColorRect
 var game_over_panel: PanelContainer
+var game_over_text: Label
 var menu_overlay: ColorRect
 var menu_panel: PanelContainer
 var menu_title: Label
+var tutorial_overlay: ColorRect
 var primary_menu_button: Button
 var main_menu_buttons: VBoxContainer
 var audio_settings: VBoxContainer
 var volume_slider: HSlider
 var volume_value_label: Label
 var mute_check: CheckButton
+var sfx_players: Array[AudioStreamPlayer] = []
+var voice_player: AudioStreamPlayer
+var voice_queue: Array[AudioStream] = []
+
+var bottle_click_sounds: Array[AudioStream] = []
+var bottle_hover_sounds: Array[AudioStream] = []
+var menu_click_sounds: Array[AudioStream] = []
+var menu_back_sounds: Array[AudioStream] = []
+var drink_good_sounds: Array[AudioStream] = []
+var drink_bad_sounds: Array[AudioStream] = []
+var game_start_sounds: Array[AudioStream] = []
+var npc_dialogue_sounds: Array[AudioStream] = []
+var game_over_sound: AudioStream
+var quit_sound: AudioStream
 
 var spikedness := 0
+var drunkenness := 0
+var score := 0
+var sober_sip_charges := 0
+var drunk_rounds_remaining := 0
+var active_drink_count := 3
+var is_shot_round := false
+var round_timer: Timer
 var turn_number := 0
 var choosing := false
 var game_over := false
@@ -75,9 +112,92 @@ var choices_before_menu := false
 func _ready() -> void:
 	randomize()
 	load_audio_settings()
+	build_audio()
 	build_world()
 	build_ui()
 	show_title_menu()
+
+
+func build_audio() -> void:
+	bottle_click_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_gameplay/sx_ui_bottleClick/sx_ui_bottleClick_%02d.wav", 7)
+	bottle_hover_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_gameplay/sx_ui_bottleHover/sx_ui_bottleHover_%02d.wav", 9)
+	menu_click_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_menu/sx_ui_menu_click/sx_ui_menu_click_%02d.wav", 6)
+	menu_back_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_menu/sx_ui_menu_clickBack/sx_ui_menu_clickBack_%02d.wav", 5)
+	drink_good_sounds = load_numbered_sounds("res://Assets/sound/sx_reactions/sx_reactions_drinkGood/sx_reactions_drinkGood_%02d.wav", 6)
+	drink_bad_sounds = load_numbered_sounds("res://Assets/sound/sx_reactions/sx_reactions_drinkBad/sx_reactions_drinkBad_%02d.wav", 6)
+	game_start_sounds = load_numbered_sounds("res://Assets/sound/sx_npc/sx_npc_gameStart/sx_npc_gameStart_%02d.wav", 2)
+	npc_dialogue_sounds = [
+		load("res://Assets/sound/sx_npc/sx_npc_dialogue1/sx_npc_dialogue1.wav") as AudioStream,
+		load("res://Assets/sound/sx_npc/sx_npc_dialogue1/sx_npc_dialogue2.wav") as AudioStream,
+	]
+	game_over_sound = load("res://Assets/sound/sx_gameOver/sx_gameOver_01.wav") as AudioStream
+	quit_sound = load("res://Assets/sound/ui/sx_ui_menu/sx_ui_menu_quitGame/sx_ui_menu_quitGame_01.wav") as AudioStream
+	for index in 10:
+		var player := AudioStreamPlayer.new()
+		player.name = "SFXPlayer%d" % index
+		add_child(player)
+		sfx_players.append(player)
+	voice_player = AudioStreamPlayer.new()
+	voice_player.name = "VoicePlayer"
+	voice_player.finished.connect(play_next_voice)
+	add_child(voice_player)
+
+
+func load_numbered_sounds(path_pattern: String, count: int) -> Array[AudioStream]:
+	var sounds: Array[AudioStream] = []
+	for number in range(1, count + 1):
+		sounds.append(load(path_pattern % number) as AudioStream)
+	return sounds
+
+
+func play_sfx(stream: AudioStream) -> void:
+	if not stream:
+		return
+	var player := sfx_players[0]
+	for candidate in sfx_players:
+		if not candidate.playing:
+			player = candidate
+			break
+	player.stream = stream
+	player.play()
+
+
+func play_random_sfx(sounds: Array[AudioStream]) -> void:
+	if not sounds.is_empty():
+		play_sfx(sounds.pick_random())
+
+
+func play_random_voice(sounds: Array[AudioStream]) -> void:
+	if sounds.is_empty():
+		return
+	voice_queue.append(sounds.pick_random())
+	if not voice_player.playing:
+		play_next_voice()
+
+
+func play_next_voice() -> void:
+	if voice_queue.is_empty():
+		return
+	voice_player.stream = voice_queue.pop_front()
+	voice_player.play()
+
+
+func play_priority_voice(stream: AudioStream) -> void:
+	voice_queue.clear()
+	voice_player.stop()
+	if stream:
+		voice_player.stream = stream
+		voice_player.play()
+
+
+func clear_voice_queue() -> void:
+	voice_queue.clear()
+	voice_player.stop()
+
+
+func _process(_delta: float) -> void:
+	if round_timer and not round_timer.is_stopped() and timer_bar:
+		timer_bar.value = round_timer.time_left
 
 
 func build_world() -> void:
@@ -121,9 +241,14 @@ func build_world() -> void:
 	create_box("BarMat", Vector3(6.3, 0.06, 1.45), Vector3(0.0, 0.31, 0.05), Color("171719"), 0.9)
 
 	drink_asset = load("res://Assets/Drinks1.glb") as PackedScene
-	for index in 3:
+	for index in MAX_CHOICES:
 		create_drink_coaster(index)
 		create_drink_choice(index)
+
+	round_timer = Timer.new()
+	round_timer.one_shot = true
+	round_timer.timeout.connect(on_round_timeout)
+	add_child(round_timer)
 
 
 func create_box(node_name: String, size: Vector3, position: Vector3, color: Color, roughness := 0.8) -> MeshInstance3D:
@@ -205,7 +330,7 @@ func set_drink_variant(choice_index: int, variant_index: int) -> void:
 		fallback.mesh = fallback_box
 		visual.add_child(fallback)
 
-	drink_base_ys[choice_index] = normalize_drink_model(holder, visual)
+	drink_base_ys[choice_index] = normalize_drink_model(holder, visual, float(DRINK_VARIANTS[variant_index]["height"]))
 
 
 func copy_and_repair_materials(source_mesh: MeshInstance3D, separated_mesh: MeshInstance3D) -> void:
@@ -223,13 +348,30 @@ func copy_and_repair_materials(source_mesh: MeshInstance3D, separated_mesh: Mesh
 
 func repair_imported_material(material: StandardMaterial3D) -> void:
 	var material_name := material.resource_name.to_lower()
-	# Blender glass node graphs do not fully survive GLB compatibility import.
-	# Retain any maps, but restore readable transparent glass properties.
-	if "glass" in material_name:
+	# The source calls its ice shader "Advanced Glass With Imperfections".
+	# Treating it as drinking-glass material made the cubes nearly invisible and
+	# gave them the wrong metallic tint.
+	if "advanced glass with imperfections" in material_name:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
-		material.albedo_color.a = 0.34
-		material.roughness = minf(material.roughness, 0.2)
-		material.metallic = 0.08
+		material.albedo_color = Color(0.78, 0.9, 1.0, 0.72)
+		material.roughness = 0.14
+		material.metallic = 0.0
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Blender glass node graphs do not fully survive GLB compatibility import.
+	# Retain their maps, but restore readable transparent vessel properties.
+	elif "glass" in material_name:
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		material.albedo_color.a = 0.26
+		material.roughness = minf(material.roughness, 0.12)
+		material.metallic = 0.0
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# The coloured "Old fashioned" meshes are the liquids, not opaque glass.
+	# Preserve each authored drink colour while restoring a liquid surface.
+	elif "old fashioend" in material_name:
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+		material.albedo_color.a = 0.82
+		material.roughness = 0.18
+		material.metallic = 0.0
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	# These procedural Blender materials have no exported albedo image. Named
 	# fallback colors stop toppings from becoming featureless white geometry.
@@ -241,18 +383,19 @@ func repair_imported_material(material: StandardMaterial3D) -> void:
 		material.albedo_color = Color("f0d08a")
 
 
-func normalize_drink_model(_holder: Node3D, visual: Node3D) -> float:
+func normalize_drink_model(_holder: Node3D, visual: Node3D, target_height: float) -> float:
 	# Measure only the separated meshes in visual-local space. This must not
 	# depend on the animated holder's previous scale or global transform.
 	visual.scale = Vector3.ONE
 	visual.position = Vector3.ZERO
 	var bounds := get_local_model_bounds(visual)
-	# Fit every model inside the same glass-sized envelope. Separate width,
-	# height, and depth limits prevent unusually tall or broad source models.
+	# Preserve the authored size family (shot, tumbler, highball, etc.) instead
+	# of forcing every drink to the same height. Width/depth limits still stop
+	# broad garnishes from colliding with neighbouring choices.
 	if bounds.size.length() > 0.001:
 		var fit_scale: float = minf(
 			0.88 / maxf(bounds.size.x, 0.001),
-			minf(1.05 / maxf(bounds.size.y, 0.001), 0.88 / maxf(bounds.size.z, 0.001))
+			minf(target_height / maxf(bounds.size.y, 0.001), 0.88 / maxf(bounds.size.z, 0.001))
 		)
 		visual.scale = Vector3.ONE * fit_scale
 		visual.position = Vector3(
@@ -314,6 +457,7 @@ func build_ui() -> void:
 	pause_button.text = "MENU  [ESC]"
 	pause_button.position = Vector2(34, 98)
 	pause_button.custom_minimum_size = Vector2(140, 38)
+	pause_button.pressed.connect(func(): play_random_sfx(menu_click_sounds))
 	pause_button.pressed.connect(toggle_pause_menu)
 	canvas.add_child(pause_button)
 
@@ -323,10 +467,24 @@ func build_ui() -> void:
 	turn_label.add_theme_color_override("font_color", Color("c4b9c9"))
 	canvas.add_child(turn_label)
 
+	score_label = Label.new()
+	score_label.position = Vector2(37, 145)
+	score_label.text = "SCORE  0"
+	score_label.add_theme_font_size_override("font_size", 22)
+	score_label.add_theme_color_override("font_color", Color("ffe4b8"))
+	canvas.add_child(score_label)
+
+	powerup_label = Label.new()
+	powerup_label.position = Vector2(37, 176)
+	powerup_label.text = "SOBER SIP  x0"
+	powerup_label.add_theme_font_size_override("font_size", 16)
+	powerup_label.add_theme_color_override("font_color", Color("9fe7d1"))
+	canvas.add_child(powerup_label)
+
 	var meter_panel := PanelContainer.new()
 	meter_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	meter_panel.position = Vector2(-350, 26)
-	meter_panel.size = Vector2(320, 88)
+	meter_panel.size = Vector2(320, 82)
 	canvas.add_child(meter_panel)
 
 	var meter_margin := MarginContainer.new()
@@ -352,10 +510,19 @@ func build_ui() -> void:
 	spikedness_bar.show_percentage = true
 	meter_stack.add_child(spikedness_bar)
 
+	# Keep the numeric range separate from the artwork so the source image's
+	# large transparent canvas can never affect HUD layout.
+	drunkenness_bar = ProgressBar.new()
+	drunkenness_bar.max_value = MAX_DRUNKENNESS
+	drunkenness_bar.value = 0
+	drunkenness_bar.visible = false
+	canvas.add_child(drunkenness_bar)
+	build_drunkenness_bottle(canvas)
+
 	var bottom := VBoxContainer.new()
 	bottom.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	bottom.position = Vector2(-260, -178)
-	bottom.size = Vector2(520, 145)
+	bottom.position = Vector2(-390, -204)
+	bottom.size = Vector2(780, 175)
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom.add_theme_constant_override("separation", 12)
 	canvas.add_child(bottom)
@@ -372,20 +539,37 @@ func build_ui() -> void:
 	buttons.add_theme_constant_override("separation", 18)
 	bottom.add_child(buttons)
 
-	for index in 3:
+	for index in MAX_CHOICES:
 		var choice_button := Button.new()
 		choice_button.text = "DRINK %d  [%d]" % [index + 1, index + 1]
-		choice_button.custom_minimum_size = Vector2(155, 58)
-		choice_button.add_theme_font_size_override("font_size", 18)
+		choice_button.custom_minimum_size = Vector2(118, 52)
+		choice_button.add_theme_font_size_override("font_size", 15)
+		choice_button.mouse_entered.connect(func(): play_random_sfx(bottle_hover_sounds))
 		choice_button.pressed.connect(choose_drink.bind(index))
 		buttons.add_child(choice_button)
 		choice_buttons.append(choice_button)
+
+	refuse_button = Button.new()
+	refuse_button.text = "REFUSE [R]"
+	refuse_button.custom_minimum_size = Vector2(135, 52)
+	refuse_button.add_theme_font_size_override("font_size", 15)
+	refuse_button.pressed.connect(choose_refuse)
+	buttons.add_child(refuse_button)
+
+	timer_bar = ProgressBar.new()
+	timer_bar.max_value = ROUND_TIME
+	timer_bar.value = ROUND_TIME
+	timer_bar.custom_minimum_size = Vector2(650, 16)
+	timer_bar.show_percentage = false
+	bottom.add_child(timer_bar)
 
 	status_label = Label.new()
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	status_label.add_theme_font_size_override("font_size", 16)
 	status_label.add_theme_color_override("font_color", Color("d2cbd5"))
 	bottom.add_child(status_label)
+
+	build_drunk_blur(canvas)
 
 	blackout = ColorRect.new()
 	blackout.color = Color(0, 0, 0, 0)
@@ -412,7 +596,7 @@ func build_ui() -> void:
 	game_over_title.add_theme_color_override("font_color", Color("ef596f"))
 	game_over_stack.add_child(game_over_title)
 
-	var game_over_text := Label.new()
+	game_over_text = Label.new()
 	game_over_text.text = "The spikedness meter reached its limit."
 	game_over_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	game_over_text.add_theme_font_size_override("font_size", 17)
@@ -422,10 +606,149 @@ func build_ui() -> void:
 	restart.text = "TRY AGAIN  [SPACE]"
 	restart.custom_minimum_size = Vector2(260, 55)
 	restart.add_theme_font_size_override("font_size", 19)
+	restart.pressed.connect(func(): play_random_sfx(menu_click_sounds))
 	restart.pressed.connect(restart_game)
 	game_over_stack.add_child(restart)
 
 	build_menu(canvas)
+	build_tutorial(canvas)
+
+
+func build_drunk_blur(canvas: CanvasLayer) -> void:
+	drunk_blur_overlay = ColorRect.new()
+	drunk_blur_overlay.name = "DrunkennessBlur"
+	drunk_blur_overlay.color = Color.WHITE
+	drunk_blur_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	drunk_blur_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	drunk_blur_overlay.visible = false
+
+	var blur_shader := Shader.new()
+	blur_shader.code = """
+shader_type canvas_item;
+
+uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform float intensity : hint_range(0.0, 1.0) = 0.0;
+
+void fragment() {
+	vec2 sway = vec2(
+		sin(SCREEN_UV.y * 18.0 + TIME * 2.1),
+		cos(SCREEN_UV.x * 15.0 + TIME * 1.7)
+	) * SCREEN_PIXEL_SIZE * intensity * 14.0;
+	vec2 uv = clamp(SCREEN_UV + sway, vec2(0.001), vec2(0.999));
+	vec4 sharp = texture(screen_texture, uv);
+	vec4 blurred = textureLod(screen_texture, uv, intensity * 4.5);
+	vec2 split = vec2(SCREEN_PIXEL_SIZE.x * intensity * 12.0, 0.0);
+	blurred.r = textureLod(screen_texture, clamp(uv + split, vec2(0.001), vec2(0.999)), intensity * 4.0).r;
+	blurred.b = textureLod(screen_texture, clamp(uv - split, vec2(0.001), vec2(0.999)), intensity * 4.0).b;
+	COLOR = mix(sharp, blurred, intensity * 0.96);
+}
+"""
+	drunk_blur_material = ShaderMaterial.new()
+	drunk_blur_material.shader = blur_shader
+	drunk_blur_material.set_shader_parameter("intensity", 0.0)
+	drunk_blur_overlay.material = drunk_blur_material
+	canvas.add_child(drunk_blur_overlay)
+
+
+func make_ui_atlas(path: String, region: Rect2) -> AtlasTexture:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = load(path) as Texture2D
+	atlas.region = region
+	return atlas
+
+
+func build_drunkenness_bottle(canvas: CanvasLayer) -> void:
+	var bottle_hud := Control.new()
+	bottle_hud.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	bottle_hud.position = Vector2(-350, 122)
+	bottle_hud.size = Vector2(320, 94)
+	bottle_hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	canvas.add_child(bottle_hud)
+
+	var background := Panel.new()
+	background.position = Vector2.ZERO
+	background.size = bottle_hud.size
+	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottle_hud.add_child(background)
+
+	drunkenness_value_label = Label.new()
+	drunkenness_value_label.position = Vector2(14, 7)
+	drunkenness_value_label.size = Vector2(292, 22)
+	drunkenness_value_label.text = "DRUNKENNESS  0%  •  SOBER"
+	drunkenness_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	drunkenness_value_label.add_theme_font_size_override("font_size", 16)
+	drunkenness_value_label.add_theme_color_override("font_color", Color("f4eceb"))
+	bottle_hud.add_child(drunkenness_value_label)
+
+	var bottle_rect := Rect2(20, 34, DRUNKENNESS_BOTTLE_WIDTH, 54)
+	var bottle_base := make_bottle_layer(make_ui_atlas("res://Assets/ui/ui bottle.png", Rect2(150, 610, 2000, 500)), bottle_rect)
+	bottle_hud.add_child(bottle_base)
+
+	drunkenness_fill_clip = Control.new()
+	drunkenness_fill_clip.position = bottle_rect.position
+	drunkenness_fill_clip.size = Vector2(0, bottle_rect.size.y)
+	drunkenness_fill_clip.clip_contents = true
+	drunkenness_fill_clip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bottle_hud.add_child(drunkenness_fill_clip)
+	var wine_fill := make_bottle_layer(make_ui_atlas("res://Assets/ui/ui wine.png", Rect2(210, 650, 1160, 470)), Rect2(Vector2.ZERO, bottle_rect.size))
+	drunkenness_fill_clip.add_child(wine_fill)
+
+	var bottle_glow := make_bottle_layer(make_ui_atlas("res://Assets/ui/ui glow.png", Rect2(150, 610, 2000, 500)), bottle_rect)
+	bottle_glow.modulate.a = 0.72
+	bottle_hud.add_child(bottle_glow)
+
+
+func make_bottle_layer(texture: Texture2D, rect: Rect2) -> TextureRect:
+	var layer := TextureRect.new()
+	# Expand mode must be configured before assigning the atlas. Otherwise Godot
+	# clamps this control to the atlas region's 2000x500 minimum for one frame
+	# and that oversized minimum survives the later size assignment.
+	layer.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	layer.stretch_mode = TextureRect.STRETCH_SCALE
+	layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.texture = texture
+	layer.custom_minimum_size = Vector2.ZERO
+	layer.position = rect.position
+	layer.size = rect.size
+	return layer
+
+
+func build_tutorial(canvas: CanvasLayer) -> void:
+	tutorial_overlay = ColorRect.new()
+	tutorial_overlay.color = Color(0.02, 0.012, 0.025, 0.94)
+	tutorial_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	tutorial_overlay.visible = false
+	canvas.add_child(tutorial_overlay)
+
+	var tutorial_stack := VBoxContainer.new()
+	tutorial_stack.set_anchors_preset(Control.PRESET_CENTER)
+	tutorial_stack.position = Vector2(-430, -320)
+	tutorial_stack.size = Vector2(860, 640)
+	tutorial_stack.alignment = BoxContainer.ALIGNMENT_CENTER
+	tutorial_stack.add_theme_constant_override("separation", 12)
+	tutorial_overlay.add_child(tutorial_stack)
+
+	var artwork := TextureRect.new()
+	artwork.texture = load("res://Assets/ui/Tutorial.png") as Texture2D
+	artwork.custom_minimum_size = Vector2(780, 545)
+	artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	artwork.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tutorial_stack.add_child(artwork)
+
+	var details := Label.new()
+	details.text = "Gray coasters are safe; coloured coasters are spiked. Drinking raises drunkenness.\nAt 60% the clues become unreliable, and above 50% you can no longer refuse."
+	details.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	details.add_theme_font_size_override("font_size", 16)
+	details.add_theme_color_override("font_color", Color("efe2ce"))
+	tutorial_stack.add_child(details)
+
+	var continue_button := Button.new()
+	continue_button.text = "GOT IT — START  [SPACE]"
+	continue_button.custom_minimum_size = Vector2(320, 48)
+	continue_button.add_theme_font_size_override("font_size", 18)
+	continue_button.pressed.connect(func(): play_random_sfx(menu_click_sounds))
+	continue_button.pressed.connect(dismiss_tutorial)
+	tutorial_stack.add_child(continue_button)
 
 
 func build_menu(canvas: CanvasLayer) -> void:
@@ -472,15 +795,17 @@ func build_menu(canvas: CanvasLayer) -> void:
 	stack.add_child(main_menu_buttons)
 
 	primary_menu_button = make_menu_button("START GAME")
+	primary_menu_button.pressed.connect(func(): play_random_sfx(menu_click_sounds))
 	primary_menu_button.pressed.connect(primary_menu_action)
 	main_menu_buttons.add_child(primary_menu_button)
 
 	var audio_button := make_menu_button("AUDIO SETTINGS")
+	audio_button.pressed.connect(func(): play_random_sfx(menu_click_sounds))
 	audio_button.pressed.connect(show_audio_settings)
 	main_menu_buttons.add_child(audio_button)
 
 	var quit_button := make_menu_button("QUIT")
-	quit_button.pressed.connect(func(): get_tree().quit())
+	quit_button.pressed.connect(quit_game)
 	main_menu_buttons.add_child(quit_button)
 
 	audio_settings = VBoxContainer.new()
@@ -523,11 +848,12 @@ func build_menu(canvas: CanvasLayer) -> void:
 	audio_settings.add_child(mute_check)
 
 	var back_button := make_menu_button("BACK")
+	back_button.pressed.connect(func(): play_random_sfx(menu_back_sounds))
 	back_button.pressed.connect(hide_audio_settings)
 	audio_settings.add_child(back_button)
 
 	var hint := Label.new()
-	hint.text = "1 / 2 / 3: choose drink     Esc: menu"
+	hint.text = "1-5: drink     R: refuse     Esc: menu"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", 14)
 	hint.add_theme_color_override("font_color", Color("918796"))
@@ -566,18 +892,35 @@ func toggle_pause_menu() -> void:
 		primary_menu_button.text = "RESUME"
 		main_menu_buttons.visible = true
 		audio_settings.visible = false
+		round_timer.paused = true
 
 
 func primary_menu_action() -> void:
 	if not game_started:
-		start_new_game()
+		menu_overlay.visible = false
+		tutorial_overlay.visible = true
 	else:
 		close_menu()
+
+
+func dismiss_tutorial() -> void:
+	if not tutorial_overlay.visible:
+		return
+	tutorial_overlay.visible = false
+	start_new_game()
+
+
+func quit_game() -> void:
+	play_sfx(quit_sound)
+	await get_tree().create_timer(0.2).timeout
+	get_tree().quit()
 
 
 func close_menu() -> void:
 	menu_open = false
 	menu_overlay.visible = false
+	if round_timer:
+		round_timer.paused = false
 	if game_started and not game_over:
 		set_choices_enabled(choices_before_menu)
 
@@ -585,9 +928,18 @@ func close_menu() -> void:
 func start_new_game() -> void:
 	game_started = true
 	game_over = false
+	clear_voice_queue()
+	play_random_voice(game_start_sounds)
 	spikedness = 0
+	drunkenness = 0
+	score = 0
+	sober_sip_charges = 0
+	drunk_rounds_remaining = 0
 	turn_number = 0
 	spikedness_bar.value = 0
+	drunkenness_bar.value = 0
+	set_drunk_blur_immediate()
+	update_score_ui()
 	game_over_panel.visible = false
 	blackout.color = Color(0, 0, 0, 0)
 	choices_before_menu = false
@@ -643,20 +995,43 @@ func save_audio_settings() -> void:
 
 func serve_next_drink() -> void:
 	turn_number += 1
-	turn_label.text = "ROUND %02d" % turn_number
+	if turn_number > 1:
+		play_random_voice(npc_dialogue_sounds)
+	is_shot_round = turn_number % 4 == 0
+	active_drink_count = 3 if is_shot_round else get_regular_drink_count()
+	turn_label.text = "ROUND %02d%s" % [turn_number, "  •  POWER SHOTS" if is_shot_round else ""]
 	drink_spiked.clear()
-	var round_variants := draw_three_drink_variants()
+	var round_variants := draw_drink_variants(active_drink_count)
+	if drunk_rounds_remaining > 0 and not is_shot_round:
+		# While drunk, visual clues are unreliable: every option looks identical.
+		for index in active_drink_count:
+			round_variants[index] = round_variants[0]
+	for index in active_drink_count:
+		drink_spiked.append(false)
+	if not is_shot_round:
+		drink_spiked[randi_range(0, active_drink_count - 1)] = true
+		if turn_number >= 7 and active_drink_count > 1 and randf() < 0.35:
+			drink_spiked[randi_range(0, active_drink_count - 1)] = true
 	var tween := create_tween().set_parallel(true)
-	for index in 3:
+	for index in MAX_CHOICES:
+		var is_active := index < active_drink_count
+		drink_coasters[index].visible = is_active
+		choice_buttons[index].visible = is_active
+		drink_meshes[index].visible = false
+		if not is_active:
+			continue
 		# The previous animation may leave holders at zero or quarter scale.
 		# Normalize the incoming model only after restoring a clean transform.
 		drink_meshes[index].scale = Vector3.ONE
 		drink_meshes[index].rotation_degrees = Vector3.ZERO
 		drink_meshes[index].position = Vector3(DRINK_X_POSITIONS[index], 0.38, 0.0)
 		set_drink_variant(index, round_variants[index])
-		var is_spiked := randf() < 0.58
-		drink_spiked.append(is_spiked)
-		color_drink_coaster(index, SPIKED_COLORS.pick_random() if is_spiked else SAFE_COLOR)
+		if is_shot_round:
+			color_drink_coaster(index, Color("d5af45"))
+		elif drunk_rounds_remaining > 0:
+			color_drink_coaster(index, SAFE_COLOR)
+		else:
+			color_drink_coaster(index, SPIKED_COLORS.pick_random() if drink_spiked[index] else SAFE_COLOR)
 		var drink := drink_meshes[index]
 		drink.visible = true
 		drink.scale = Vector3.ZERO
@@ -664,8 +1039,15 @@ func serve_next_drink() -> void:
 		drink.rotation_degrees = Vector3(0.0, randf_range(-10.0, 10.0), 0.0)
 		tween.tween_property(drink, "scale", Vector3.ONE, 0.28 + index * 0.06).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tween.tween_property(drink, "position:y", drink_base_ys[index], 0.25 + index * 0.06).from(drink_base_ys[index] + 0.32)
-	status_label.text = "Gray coaster is safe. Any other coaster color is spiked."
-	prompt_label.text = "Three drinks have arrived. Choose one."
+	if is_shot_round:
+		status_label.text = "Choose a gold shot to earn a Sober Sip power-up."
+		prompt_label.text = "POWER SHOT: choose one. Refusing is disabled."
+	elif drunk_rounds_remaining > 0:
+		status_label.text = "You're drunk—every drink looks the same and spikes hit harder."
+		prompt_label.text = "%d drinks. Choose before time runs out." % active_drink_count
+	else:
+		status_label.text = "Gray coaster is safe. Any other coaster color is spiked."
+		prompt_label.text = "%d drinks have arrived. Choose one or refuse." % active_drink_count
 	set_choices_enabled(false)
 	await tween.finished
 	if not game_over:
@@ -673,46 +1055,122 @@ func serve_next_drink() -> void:
 			choices_before_menu = true
 		else:
 			set_choices_enabled(true)
+		timer_bar.value = ROUND_TIME
+		round_timer.start(ROUND_TIME)
 
 
-func draw_three_drink_variants() -> Array[int]:
-	if drink_variant_deck.size() < 3:
+func get_regular_drink_count() -> int:
+	if turn_number <= 4:
+		return 5
+	if turn_number <= 8:
+		return 3
+	return 1
+
+
+func draw_drink_variants(count: int) -> Array[int]:
+	if drink_variant_deck.size() < count:
 		drink_variant_deck.clear()
 		for variant_index in DRINK_VARIANTS.size():
 			drink_variant_deck.append(variant_index)
 		drink_variant_deck.shuffle()
 	var result: Array[int] = []
-	for index in 3:
+	for index in count:
 		result.append(drink_variant_deck.pop_back())
 	return result
 
 
 func choose_drink(index: int) -> void:
-	if not choosing or game_over:
+	if not choosing or game_over or index >= active_drink_count:
 		return
+	play_random_sfx(bottle_click_sounds)
+	round_timer.stop()
+	var was_drunk := drunk_rounds_remaining > 0
 	set_choices_enabled(false)
-	if drink_spiked[index]:
-		spikedness = mini(MAX_SPIKEDNESS, spikedness + SPIKED_PER_DRINK)
-		status_label.text = "Drink %d was spiked! +%d spikedness" % [index + 1, SPIKED_PER_DRINK]
-		status_label.add_theme_color_override("font_color", Color("ff7185"))
+	if is_shot_round:
+		play_random_voice(drink_good_sounds)
+		sober_sip_charges += 1
+		drunkenness = mini(MAX_DRUNKENNESS, drunkenness + 8)
+		score += 40
+		status_label.text = "Power-up gained: Sober Sip! Your next drink removes 25 drunkenness."
+		status_label.add_theme_color_override("font_color", Color("9fe7d1"))
+		if drunkenness >= 60 and drunk_rounds_remaining == 0:
+			drunk_rounds_remaining = 2
 	else:
-		status_label.text = "Drink %d was clean. Good choice." % (index + 1)
-		status_label.add_theme_color_override("font_color", Color("a8e6b0"))
-	animate_meter()
+		var points := randi_range(50, 70)
+		score += points
+		drunkenness = mini(MAX_DRUNKENNESS, drunkenness + 14)
+		var powerup_used := false
+		if sober_sip_charges > 0:
+			sober_sip_charges -= 1
+			drunkenness = maxi(0, drunkenness - 25)
+			powerup_used = true
+		if drink_spiked[index]:
+			play_random_voice(drink_bad_sounds)
+			var spike_damage := 40 if was_drunk else SPIKED_PER_DRINK
+			spikedness = mini(MAX_SPIKEDNESS, spikedness + spike_damage)
+			status_label.text = "%sDrink %d was spiked! +%d spike, +%d points." % ["Sober Sip! -25 drunk. " if powerup_used else "", index + 1, spike_damage, points]
+			status_label.add_theme_color_override("font_color", Color("ff7185"))
+		else:
+			play_random_voice(drink_good_sounds)
+			status_label.text = "%sClean drink. +%d points." % ["Sober Sip! -25 drunk. " if powerup_used else "", points]
+			status_label.add_theme_color_override("font_color", Color("9fe7d1") if powerup_used else Color("a8e6b0"))
+		if drunkenness >= 60 and drunk_rounds_remaining == 0:
+			drunk_rounds_remaining = 2
+	update_score_ui()
+	animate_meters()
 	await resolve_drink_choice(index)
+	finish_round(was_drunk)
+
+
+func choose_refuse() -> void:
+	if not choosing or game_over or is_shot_round or drunkenness > REFUSE_LOCK_LEVEL:
+		return
+	round_timer.stop()
+	var was_drunk := drunk_rounds_remaining > 0
+	set_choices_enabled(false)
+	drunkenness = maxi(0, drunkenness - 18)
+	score = maxi(0, score - 30)
+	status_label.text = "You refused the round: -18 drunkenness, -30 points."
+	status_label.add_theme_color_override("font_color", Color("e8d9a4"))
+	update_score_ui()
+	animate_meters()
+	await throw_away_all_drinks()
+	finish_round(was_drunk)
+
+
+func finish_round(was_drunk: bool) -> void:
+	if was_drunk:
+		drunk_rounds_remaining = maxi(0, drunk_rounds_remaining - 1)
+	update_score_ui()
 	if spikedness >= MAX_SPIKEDNESS:
 		trigger_game_over()
 	else:
-		await get_tree().create_timer(0.65).timeout
+		await get_tree().create_timer(0.55).timeout
 		serve_next_drink()
 
+
+func on_round_timeout() -> void:
+	if not choosing or game_over or menu_open:
+		return
+	status_label.text = "Time's up—you grab a drink!"
+	choose_drink(randi_range(0, active_drink_count - 1))
+
 func resolve_drink_choice(selected_index: int) -> void:
-	for index in 3:
+	for index in active_drink_count:
 		var drink := drink_meshes[index]
 		if index == selected_index:
 			animate_drinking(drink)
 		else:
 			animate_throw_away(drink, index, selected_index)
+	await get_tree().create_timer(0.82).timeout
+	for drink in drink_meshes:
+		drink.visible = false
+
+
+func throw_away_all_drinks() -> void:
+	for index in active_drink_count:
+		var drink := drink_meshes[index]
+		animate_throw_away(drink, index, floori(active_drink_count / 2.0))
 	await get_tree().create_timer(0.82).timeout
 	for drink in drink_meshes:
 		drink.visible = false
@@ -744,20 +1202,75 @@ func animate_throw_away(drink: Node3D, index: int, selected_index: int) -> void:
 	tween.parallel().tween_property(drink, "scale", Vector3.ONE * 0.65, 0.48)
 
 
-func animate_meter() -> void:
+func animate_meters() -> void:
 	create_tween().tween_property(spikedness_bar, "value", spikedness, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	create_tween().tween_property(drunkenness_bar, "value", drunkenness, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if drunkenness_fill_clip:
+		var fill_width := DRUNKENNESS_BOTTLE_WIDTH * clampf(float(drunkenness) / MAX_DRUNKENNESS, 0.0, 1.0)
+		create_tween().tween_property(drunkenness_fill_clip, "size:x", fill_width, 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	update_drunk_blur()
+
+
+func get_drunk_blur_intensity() -> float:
+	# Clarity begins degrading at the same point where refusing becomes risky,
+	# then ramps quickly enough that spike clues are unreadable when very drunk.
+	return clampf((float(drunkenness) - 50.0) / 45.0, 0.0, 1.0)
+
+
+func update_drunk_blur() -> void:
+	if not drunk_blur_material:
+		return
+	var target := get_drunk_blur_intensity()
+	var current: float = drunk_blur_material.get_shader_parameter("intensity")
+	if target > 0.001:
+		drunk_blur_overlay.visible = true
+	var tween := create_tween()
+	tween.tween_method(
+		func(value: float): drunk_blur_material.set_shader_parameter("intensity", value),
+		current,
+		target,
+		0.45
+	).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if target <= 0.001:
+		tween.tween_callback(func(): drunk_blur_overlay.visible = false)
+
+
+func set_drunk_blur_immediate() -> void:
+	if not drunk_blur_material:
+		return
+	var intensity := get_drunk_blur_intensity()
+	drunk_blur_material.set_shader_parameter("intensity", intensity)
+	drunk_blur_overlay.visible = intensity > 0.001
+
+
+func update_score_ui() -> void:
+	score_label.text = "SCORE  %d" % score
+	var drunk_suffix := "  •  DRUNK %d" % drunk_rounds_remaining if drunk_rounds_remaining > 0 else ""
+	powerup_label.text = "SOBER SIP  x%d%s" % [sober_sip_charges, drunk_suffix]
+	if drunkenness_value_label:
+		var state := "DRUNK" if drunkenness >= 60 else ("TIPSY" if drunkenness > REFUSE_LOCK_LEVEL else "SOBER")
+		drunkenness_value_label.text = "DRUNKENNESS  %d%%  •  %s" % [drunkenness, state]
 
 
 func set_choices_enabled(enabled: bool) -> void:
 	choosing = enabled
-	for button in choice_buttons:
-		button.disabled = not enabled
+	for index in choice_buttons.size():
+		choice_buttons[index].disabled = not enabled or index >= active_drink_count
+	refuse_button.disabled = not enabled or is_shot_round or drunkenness > REFUSE_LOCK_LEVEL
+	if refuse_button.disabled and enabled and drunkenness > REFUSE_LOCK_LEVEL:
+		refuse_button.tooltip_text = "Too drunk to refuse (must be 50% or lower)."
+	else:
+		refuse_button.tooltip_text = "Lose 30 points and reduce drunkenness by 18."
 
 
 func trigger_game_over() -> void:
 	game_over = true
+	play_priority_voice(game_over_sound)
+	round_timer.stop()
+	reset_drunkenness_ui()
 	prompt_label.text = "Everything is fading..."
 	status_label.text = "Your spikedness is too high."
+	game_over_text.text = "The spikedness meter reached its limit.\nFinal score: %d  •  Survived %d rounds" % [score, turn_number]
 	var tween := create_tween()
 	tween.tween_property(blackout, "color", Color(0, 0, 0, 1), 1.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
 	await tween.finished
@@ -766,15 +1279,34 @@ func trigger_game_over() -> void:
 	create_tween().tween_property(game_over_panel, "modulate:a", 1.0, 0.4)
 
 
+func reset_drunkenness_ui() -> void:
+	drunkenness = 0
+	drunk_rounds_remaining = 0
+	drunkenness_bar.value = 0
+	if drunkenness_fill_clip:
+		drunkenness_fill_clip.size.x = 0
+	if drunkenness_value_label:
+		drunkenness_value_label.text = "DRUNKENNESS  0%  •  SOBER"
+
+
 func restart_game() -> void:
 	game_started = true
 	game_over = false
+	clear_voice_queue()
+	play_random_voice(game_start_sounds)
 	spikedness = 0
+	drunkenness = 0
+	score = 0
+	sober_sip_charges = 0
+	drunk_rounds_remaining = 0
 	turn_number = 0
 	spikedness_bar.value = 0
+	drunkenness_bar.value = 0
+	set_drunk_blur_immediate()
+	update_score_ui()
 	game_over_panel.visible = false
 	blackout.color = Color(0, 0, 0, 0)
-	for index in 3:
+	for index in MAX_CHOICES:
 		drink_meshes[index].position = Vector3(DRINK_X_POSITIONS[index], drink_base_ys[index], 0.0)
 		drink_meshes[index].rotation_degrees = Vector3.ZERO
 		drink_meshes[index].scale = Vector3.ONE
@@ -784,7 +1316,12 @@ func restart_game() -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.is_pressed() or event.is_echo():
 		return
-	if event.keycode == KEY_ESCAPE:
+	if tutorial_overlay and tutorial_overlay.visible and event.keycode in [KEY_SPACE, KEY_ENTER]:
+		dismiss_tutorial()
+	elif tutorial_overlay and tutorial_overlay.visible and event.keycode == KEY_ESCAPE:
+		tutorial_overlay.visible = false
+		show_title_menu()
+	elif event.keycode == KEY_ESCAPE:
 		if audio_settings and audio_settings.visible:
 			hide_audio_settings()
 		else:
@@ -797,3 +1334,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		choose_drink(1)
 	elif not menu_open and event.keycode == KEY_3:
 		choose_drink(2)
+	elif not menu_open and event.keycode == KEY_4:
+		choose_drink(3)
+	elif not menu_open and event.keycode == KEY_5:
+		choose_drink(4)
+	elif not menu_open and event.keycode == KEY_R:
+		choose_refuse()
