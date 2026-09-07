@@ -84,6 +84,7 @@ var voice_queue: Array[AudioStream] = []
 var restart_locked := false
 
 var bottle_click_sounds: Array[AudioStream] = []
+var refuse_sounds: Array[AudioStream] = []
 var bottle_hover_sounds: Array[AudioStream] = []
 var bottle_drink_sounds: Array[AudioStream] = []
 var menu_click_sounds: Array[AudioStream] = []
@@ -166,6 +167,7 @@ func build_audio() -> void:
 	drink_bad_sounds = load_numbered_sounds("res://Assets/sound/sx_reactions/sx_reactions_drinkBad/sx_reactions_drinkBad_%02d.wav", 6)
 	game_start_sounds = load_numbered_sounds("res://Assets/sound/sx_npc/sx_npc_gameStart/sx_npc_gameStart_%02d.wav", 2)
 	bottle_drink_sounds = load_numbered_sounds("res://Assets/sound/sx_drinking/sx_drinking_%02d.wav",5)
+	refuse_sounds = load_numbered_sounds("res://Assets/sound/ui/sx_ui_gameplay/sx_ui_bottleRefuse/sx_ui_bottleRefuse_%02d.wav",6)
 	game_over_sound = load("res://Assets/sound/sx_gameOver/sx_gameOver_01.wav") as AudioStream
 	quit_sound = load("res://Assets/sound/ui/sx_ui_menu/sx_ui_menu_quitGame/sx_ui_menu_quitGame_01.wav") as AudioStream
 	for index in 10:
@@ -202,6 +204,10 @@ func play_random_sfx(sounds: Array[AudioStream]) -> void:
 	if not sounds.is_empty():
 		play_sfx(sounds.pick_random())
 
+func play_refuse_sfx() -> void:
+	play_random_sfx(refuse_sounds)
+
+
 
 func play_random_voice(sounds: Array[AudioStream]) -> void:
 	if sounds.is_empty():
@@ -235,20 +241,30 @@ func _process(_delta: float) -> void:
 		timer_bar.value = round_timer.time_left
 
 func _input(event: InputEvent) -> void:
+	# ESC — pause menu toggle
 	if event.is_action_pressed("ui_cancel"):
 
-		# Prevent ESC during game over or before gameplay starts
+			# Prevent ESC during game over or before gameplay starts
 			if game_over or not game_started:
 				return
 
-		# MENU ESC SOUND LOGIC (exactly what you had before)
+			# ESC sound logic
 			if menu_open:
 				play_random_sfx(menu_back_sounds)
 			else:
 				play_random_sfx(menu_click_sounds)
 
-			toggle_pause_menu()
+				toggle_pause_menu()
+				get_viewport().set_input_as_handled()
+				return
+
+# REFUSE — R key
+	if event.is_action_pressed("ui_refuse"):
+		if choosing and not game_over and not menu_open:
+			play_refuse_sfx()
+			choose_refuse()
 			get_viewport().set_input_as_handled()
+
 
 func enter_menu():
 	playlist_active = false
@@ -654,7 +670,10 @@ func build_ui() -> void:
 	refuse_button.text = "REFUSE [R]"
 	refuse_button.custom_minimum_size = Vector2(135, 52)
 	refuse_button.add_theme_font_size_override("font_size", 15)
-	refuse_button.pressed.connect(choose_refuse)
+	refuse_button.mouse_entered.connect(func(): play_random_sfx(bottle_hover_sounds))
+	refuse_button.pressed.connect(func():
+		play_refuse_sfx()
+		choose_refuse())
 	buttons.add_child(refuse_button)
 
 	timer_bar = ProgressBar.new()
@@ -1240,6 +1259,12 @@ func choose_refuse() -> void:
 	animate_meters()
 	await throw_away_all_drinks()
 	finish_round(was_drunk)
+	spikedness = min(spikedness + SPIKED_PER_DRINK, MAX_SPIKEDNESS)
+	spikedness_bar.value = spikedness
+	if spikedness >= MAX_SPIKEDNESS:
+		enter_gameover()
+		return
+
 
 
 func finish_round(was_drunk: bool) -> void:
